@@ -73,6 +73,7 @@ abstract class XoopsMySQLDatabase extends XoopsDatabase
         if (0 !== $this->conn->connect_errno) {
             return false;
         }
+        $this->rollBackAtShutdown($this->conn);
 
         if (defined('XOOPS_DB_CHARSET') && ('' !== XOOPS_DB_CHARSET)) {
             // $this->queryF("SET NAMES '" . XOOPS_DB_CHARSET . "'");
@@ -81,6 +82,33 @@ abstract class XoopsMySQLDatabase extends XoopsDatabase
         $this->exec('SET SQL_BIG_SELECTS = 1');
 
         return true;
+    }
+
+    /**
+     * End a transaction that a request leaves open.
+     *
+     * PHP runs shutdown functions in the order of their registration, and the
+     * session handler registers its last write after this connection exists. The
+     * ROLLBACK therefore comes first. Otherwise the session would be written
+     * inside the abandoned transaction and lost together with it.
+     *
+     * This is best effort: PHP skips shutdown functions when the process is
+     * killed. The server then rolls back when the connection closes.
+     *
+     * @param mysqli $connection the new connection
+     *
+     * @return void
+     */
+    private function rollBackAtShutdown(mysqli $connection): void
+    {
+        $reference = \WeakReference::create($connection);
+        register_shutdown_function(static function () use ($reference): void {
+            try {
+                $reference->get()?->rollback();
+            } catch (\Throwable) {
+                // The connection is closed already, and so is its transaction.
+            }
+        });
     }
 
     /**

@@ -12,7 +12,7 @@ CREATE TABLE log (
   KEY (ip(100)) ,
   KEY (type(100)) ,
   KEY (timestamp)
-) ENGINE=MyISAM;
+) ENGINE=InnoDB;
 
 CREATE TABLE access (
   ip varchar(255) NOT NULL default '0.0.0.0',
@@ -23,4 +23,4 @@ CREATE TABLE access (
   KEY (request_uri(100)),
   KEY (malicious_actions(100)),
   KEY (expire)
-) ENGINE=MyISAM;
+) ENGINE=InnoDB;

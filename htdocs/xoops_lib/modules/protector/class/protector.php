@@ -307,43 +307,67 @@ class Protector
             return true;
         }
 
-        if (empty($this->_conn)) {
-            mysqli_report(MYSQLI_REPORT_OFF);
-            $this->_conn = new mysqli(XOOPS_DB_HOST, XOOPS_DB_USER, XOOPS_DB_PASS);
-            if (0 !== $this->_conn->connect_errno) {
-                die('db connection failed.');
-            }
-            if (!mysqli_select_db($this->_conn, XOOPS_DB_NAME)) {
-                die('db selection failed.');
-            }
-        }
-
-        $ip    = \Xmf\IPAddress::fromRequest()->asReadable();
-        $agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
-
-
-        if ($unique_check) {
-            $result = mysqli_query($this->_conn, 'SELECT ip,type FROM ' . XOOPS_DB_PREFIX . '_' . $this->mydirname . '_log ORDER BY timestamp DESC LIMIT 1');
-            [$last_ip, $last_type] = mysqli_fetch_row($result);
-            if ($last_ip == $ip && $last_type == $type) {
-                $this->_logged = true;
-
-                return true;
-            }
-        }
-
-        mysqli_query(
-            $this->_conn,
-            'INSERT INTO ' . XOOPS_DB_PREFIX . '_' . $this->mydirname . "_log SET ip='"
-            . mysqli_real_escape_string($this->_conn, $ip) . "',agent='"
-            . mysqli_real_escape_string($this->_conn, $agent) . "',type='"
-            . mysqli_real_escape_string($this->_conn, $type) . "',description='"
-            . mysqli_real_escape_string($this->_conn, $this->message) . "',uid='"
-            . (int) $uid . "',timestamp=NOW()",
-        );
         $this->_logged = true;
+        try {
+            $error = $this->writeLogRow((string) $type, (int) $uid, (bool) $unique_check);
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+        if ('' !== $error) {
+            // The caller still refuses the request; only the log entry is missing.
+            error_log('Protector could not write its log: ' . substr((string) preg_replace('/\s+/', ' ', $error), 0, 300));
+        }
 
         return true;
+    }
+
+    /**
+     * Write one row of the log on a connection of its own.
+     *
+     * The connection of the site can be inside a transaction that ends with a
+     * rollback, above all when a request is refused in the middle of a query.
+     * The log entry has to stay in that case.
+     *
+     * @param string $type         type of the event
+     * @param int    $uid          user id
+     * @param bool   $unique_check leave out an event that repeats the last one
+     *
+     * @return string the error, or an empty string
+     */
+    private function writeLogRow(string $type, int $uid, bool $unique_check): string
+    {
+        mysqli_report(MYSQLI_REPORT_OFF);
+        // Never a persistent connection: it is closed again at the end.
+        $host = str_starts_with(XOOPS_DB_HOST, 'p:') ? substr(XOOPS_DB_HOST, 2) : XOOPS_DB_HOST;
+        $conn = new \mysqli($host, XOOPS_DB_USER, XOOPS_DB_PASS, XOOPS_DB_NAME);
+        if (0 !== $conn->connect_errno) {
+            return 'connection: ' . $conn->connect_error;
+        }
+        try {
+            $conn->set_charset(defined('XOOPS_DB_CHARSET') && '' !== XOOPS_DB_CHARSET ? XOOPS_DB_CHARSET : 'utf8mb4');
+            $table = '`' . XOOPS_DB_PREFIX . '_' . $this->mydirname . '_log`';
+            $ip    = (string) \Xmf\IPAddress::fromRequest()->asReadable();
+
+            if ($unique_check) {
+                $result = $conn->query('SELECT ip, type FROM ' . $table . ' ORDER BY timestamp DESC, lid DESC LIMIT 1');
+                if ($result instanceof \mysqli_result && [$ip, $type] === $result->fetch_row()) {
+                    return '';
+                }
+            }
+
+            // Bytes that are no valid text, or a text longer than its column, would make a strict server refuse the row.
+            $agent       = mb_substr(mb_scrub((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 'UTF-8'), 0, 255, 'UTF-8');
+            $description = mb_strcut(mb_scrub((string) $this->message, 'UTF-8'), 0, 65535, 'UTF-8');
+            $statement   = $conn->prepare('INSERT INTO ' . $table . ' (ip, agent, type, description, uid, timestamp) VALUES (?, ?, ?, ?, ?, NOW())');
+            if (false === $statement) {
+                return $conn->error;
+            }
+            $statement->bind_param('ssssi', $ip, $agent, $type, $description, $uid);
+
+            return $statement->execute() ? '' : $statement->error;
+        } finally {
+            $conn->close();
+        }
     }
 
     /**
