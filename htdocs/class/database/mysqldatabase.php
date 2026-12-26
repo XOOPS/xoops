@@ -92,7 +92,8 @@ abstract class XoopsMySQLDatabase extends XoopsDatabase
      * PHP runs shutdown functions in the order of their registration, and the
      * session handler registers its last write after this connection exists. The
      * ROLLBACK therefore comes first. Otherwise the session would be written
-     * inside the abandoned transaction and lost together with it.
+     * inside the abandoned transaction and lost together with it. The same
+     * would happen when a module has switched autocommit off.
      *
      * This is best effort: PHP skips shutdown functions when the process is
      * killed. The server then rolls back when the connection closes.
@@ -106,7 +107,11 @@ abstract class XoopsMySQLDatabase extends XoopsDatabase
         $reference = \WeakReference::create($connection);
         register_shutdown_function(static function () use ($reference): void {
             try {
-                $reference->get()?->rollback();
+                $open = $reference->get();
+                // Only after a rollback: autocommit would otherwise commit what is still open.
+                if (null !== $open && $open->rollback()) {
+                    $open->autocommit(true);
+                }
             } catch (\Throwable) {
                 // The connection is closed already, and so is its transaction.
             }

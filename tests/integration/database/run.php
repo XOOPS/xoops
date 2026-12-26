@@ -73,7 +73,7 @@ try {
         if ('plain' === $op) {
             exit('plain');
         }
-        $xoopsDB->exec('START TRANSACTION');
+        'autocommit_off' === $op ? $xoopsDB->exec('SET autocommit = 0') : $xoopsDB->exec('START TRANSACTION');
         $xoopsDB->exec('INSERT INTO ' . $xoopsDB->prefix('groups') . " (name, description, group_type) VALUES ('" . $op . "', '', '')") || exit('insert failed');
         if ('committed' === $op) {
             $xoopsDB->exec('COMMIT');
@@ -106,6 +106,9 @@ try {
     $page = $site->request('/transaction-probe.php?op=abandoned', $jar);
     databaseCheck('left open' === $page['body'] && 0 === $groups('abandoned'), 'The row of an abandoned transaction was kept: ' . $page['body']);
     databaseCheck('abandoned' === ($site->session($jar)['probe'] ?? null), 'The session was lost together with the abandoned transaction');
+    $page = $site->request('/transaction-probe.php?op=autocommit_off', $jar);
+    databaseCheck('left open' === $page['body'] && 0 === $groups('autocommit_off'), 'A row without a commit was kept: ' . $page['body']);
+    databaseCheck('autocommit_off' === ($site->session($jar)['probe'] ?? null), 'The session was lost after autocommit was switched off');
     echo "PASS: an abandoned transaction is rolled back, and the session is saved\n";
     databaseCheck([] === ($found = $site->newProblems()), 'Errors: ' . implode("\n", $found));
 
