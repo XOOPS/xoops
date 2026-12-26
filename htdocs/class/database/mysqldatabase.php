@@ -79,7 +79,9 @@ abstract class XoopsMySQLDatabase extends XoopsDatabase
             // $this->queryF("SET NAMES '" . XOOPS_DB_CHARSET . "'");
             $this->conn->set_charset(XOOPS_DB_CHARSET);
         }
-        $this->exec('SET SQL_BIG_SELECTS = 1');
+        // A server can switch autocommit off for new connections. InnoDB would then drop every write
+        // that no COMMIT follows.
+        $this->exec('SET SQL_BIG_SELECTS = 1, autocommit = 1');
 
         return true;
     }

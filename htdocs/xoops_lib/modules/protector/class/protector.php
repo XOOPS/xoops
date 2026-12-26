@@ -344,6 +344,8 @@ class Protector
             return 'connection: ' . $conn->connect_error;
         }
         try {
+            // A server can switch this off for new connections; the entry would be lost at the end.
+            $conn->autocommit(true);
             $conn->set_charset(defined('XOOPS_DB_CHARSET') && '' !== XOOPS_DB_CHARSET ? XOOPS_DB_CHARSET : 'utf8mb4');
             $table = '`' . XOOPS_DB_PREFIX . '_' . $this->mydirname . '_log`';
             $ip    = (string) \Xmf\IPAddress::fromRequest()->asReadable();

@@ -37,29 +37,33 @@ function databaseCheck(bool $condition, string $message): void
 }
 
 $site      = new InstalledSite('database');
-$protector = [];
+$created   = [];
 $exit      = 0;
 try {
     $site->start([], true);
+    mkdir($site->temp . '/data/configs/textsanitizer', 0700);
     $db     = $site->db();
+    $db->autocommit(true); // reads new rows, also on a server that switches this off
     $prefix = $site->prefix;
     $count  = static fn (string $sql): int => (int) $db->query($sql)->fetch_row()[0];
     $groups = static fn (string $name): int => $count("SELECT COUNT(*) FROM `{$prefix}_groups` WHERE name='$name'");
 
-    // The tables of Protector, from the file its installation uses.
-    foreach (array_filter(array_map('trim', explode(';', (string) file_get_contents($site->source . '/xoops_lib/modules/protector/sql/mysql.sql')))) as $sql) {
-        databaseCheck(preg_match('/^CREATE TABLE (\w+)/', $sql, $match) === 1, 'Unexpected statement in the SQL file of Protector');
-        $protector[] = $table = $prefix . '_protector_' . $match[1];
-        $db->query(preg_replace('/^CREATE TABLE \w+/', 'CREATE TABLE `' . $table . '`', $sql));
+    // The tables of the modules that the installer offers, from the files their installation uses.
+    foreach (['/modules/pm/sql/mysql.sql' => '', '/modules/profile/sql/mysql.sql' => '', '/xoops_lib/modules/protector/sql/mysql.sql' => 'protector_'] as $file => $stem) {
+        preg_match_all('/^CREATE TABLE `?(\w+)`?(.*?);/ms', (string) file_get_contents($site->source . $file), $statements, PREG_SET_ORDER);
+        databaseCheck([] !== $statements, 'No table in ' . $file);
+        foreach ($statements as [, $name, $definition]) {
+            $created[] = $table = $prefix . '_' . $stem . $name;
+            $db->query('CREATE TABLE `' . $table . '`' . $definition);
+        }
     }
 
-    $like  = str_replace('_', '\\_', $prefix) . '%';
-    $other = $db->execute_query("SELECT table_name, engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE ? AND engine<>'InnoDB'", [$like])->fetch_all();
+    $engines = $db->execute_query('SELECT table_name, engine FROM information_schema.tables WHERE table_schema=DATABASE() AND LEFT(table_name, ?)=?', [strlen($prefix) + 1, $prefix . '_'])->fetch_all();
+    $other   = array_values(array_filter($engines, static fn (array $row): bool => 'InnoDB' !== $row[1]));
+    databaseCheck(40 < count($engines), 'Tables of the site are missing: ' . count($engines));
     databaseCheck([] === $other, 'Tables that are not InnoDB: ' . json_encode($other));
     echo "PASS: every table of a new site is InnoDB\n";
 
-    // The copied site has no settings of the text sanitizer; that is no matter of this test.
-    $problems = static fn (): array => array_values(array_filter($site->newProblems(), static fn (string $line): bool => !str_contains($line, 'textsanitizer')));
 
     file_put_contents($site->docroot . '/transaction-probe.php', <<<'PROBE'
         <?php
@@ -103,7 +107,7 @@ try {
     databaseCheck('left open' === $page['body'] && 0 === $groups('abandoned'), 'The row of an abandoned transaction was kept: ' . $page['body']);
     databaseCheck('abandoned' === ($site->session($jar)['probe'] ?? null), 'The session was lost together with the abandoned transaction');
     echo "PASS: an abandoned transaction is rolled back, and the session is saved\n";
-    databaseCheck([] === ($found = $problems()), 'Errors: ' . implode("\n", $found));
+    databaseCheck([] === ($found = $site->newProblems()), 'Errors: ' . implode("\n", $found));
 
     $site->request('/transaction-probe.php?op=fatal', $jar, null, 500);
     databaseCheck(0 === $groups('fatal'), 'The row of a transaction that a fatal error ended was kept');
@@ -118,7 +122,7 @@ try {
     databaseCheck('Größe 漢字 ? end' === $rows[0]['description'] && str_repeat('ä', 255) === $rows[0]['agent'], 'The log entry is damaged: ' . json_encode($rows));
     $site->request('/transaction-probe.php?op=attack', $jar);
     databaseCheck(1 === $count("SELECT COUNT(*) FROM `{$prefix}_protector_log`"), 'A repeated event was logged twice');
-    databaseCheck([] === ($found = $problems()), 'Errors: ' . implode("\n", $found));
+    databaseCheck([] === ($found = $site->newProblems()), 'Errors: ' . implode("\n", $found));
     echo "PASS: the log entry of Protector stays when the request is rolled back\n";
 
     $db->query("DROP TABLE `{$prefix}_protector_log`");
@@ -131,7 +135,7 @@ try {
     fwrite(STDERR, 'FAIL: ' . $e->getMessage() . "\n" . $site->serverLog() . "\n");
 } finally {
     try {
-        foreach ($protector as $table) {
+        foreach ($created as $table) {
             $site->db()->query('DROP TABLE IF EXISTS `' . $table . '`');
         }
     } finally {
