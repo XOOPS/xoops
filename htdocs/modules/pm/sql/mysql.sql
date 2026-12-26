@@ -18,4 +18,4 @@ CREATE TABLE `pm_messages` (
   KEY inbox (`to_userid`,`read_msg`),
   KEY outbox (`from_userid`, `read_msg`),
   KEY prune (`msg_time`, `read_msg`, `from_save`, `to_delete`)
-) ENGINE=MyISAM;
+) ENGINE=InnoDB;

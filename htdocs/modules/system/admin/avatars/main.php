@@ -322,7 +322,7 @@ switch ($op) {
         }
         $file = $avatar->getVar('avatar_file', 'n');
         // Reset user avatars first, then delete the record.
-        // NOTE: tables are MyISAM so real transactions are not available;
+        // NOTE: tables can be MyISAM on an updated site, without real transactions;
         // we use a sequential approach with compensating restore instead.
         $user_id = Request::getInt('user_id', 0, 'POST');
         // Capture affected UIDs before reset so compensating restore is exact

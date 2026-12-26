@@ -287,7 +287,7 @@ class XoopsMemberHandler
         if (!$this->membershipHandler->deleteAll($criteria) || !$this->userHandler->delete($user)) {
             return false;
         }
-        // Users and memberships can be MyISAM. Keep the factor until the
+        // Users and memberships can be MyISAM on an updated site. Keep the factor until the
         // account is gone: deleting it first would disable 2FA on a failed
         // account deletion, and a transaction cannot restore a MyISAM user.
         try {
@@ -877,7 +877,7 @@ class XoopsMemberHandler
      * handler, forgot the devices the activation in between allowed, unless
      * its own forget failed; a deactivation goes ahead then, with a warning.
      * One update per listed level and batch of accounts; every batch is tried.
-     * The users table is MyISAM, so there is no transaction: a failed batch
+     * The users table can be MyISAM on an updated site, so there is no transaction: a failed batch
      * leaves the others written, and the change is reported as failed.
      *
      * @param array<int, int>      $levels   uid => level as listed

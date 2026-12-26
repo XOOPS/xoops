@@ -307,9 +307,9 @@ final class SystemLanguageAdminService
             throw new InvalidArgumentException('The default locale must be registered and enabled.');
         }
 
-        // The legacy XOOPS config table is MyISAM, while i18n_locales is
-        // InnoDB. A SQL transaction cannot make those two writes atomic, so
-        // validate both sides first and compensate the MyISAM write if the
+        // The XOOPS config table can be MyISAM on an updated site, while i18n_locales
+        // is InnoDB. A SQL transaction cannot make those two writes atomic there, so
+        // validate both sides first and compensate the config write if the
         // registry update fails.
         $previousFolder = $this->configuredLanguage();
         $this->updateConfiguredLanguage($row->legacyFolder);

@@ -22,7 +22,7 @@ declare(strict_types=1);
 // is accepted: one of the known harness stems plus 16 random hex digits.
 $reportSeedFailure = require dirname(__DIR__, 2) . '/fixtures/seed-failure-report.php';
 $root = (string) getenv('XOOPS_HTTP_SITE_ROOT');
-if (!preg_match('~/(?:twofactor|auth|banners|images|preload)_http_[a-f0-9]{16}/htdocs$~', str_replace('\\', '/', $root))) {
+if (!preg_match('~/(?:twofactor|auth|banners|images|preload|database)_http_[a-f0-9]{16}/htdocs$~', str_replace('\\', '/', $root))) {
     throw new RuntimeException('Invalid disposable docroot');
 }
 $xoopsOption['nocommon'] = true;
